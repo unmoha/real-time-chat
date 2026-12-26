@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Connectly</string>
+    <string name="tagline">Private messaging, voice notes, communities, and real-time signaling — built with clarity.</string>
+    <string name="sign_in_google">Continue with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="nav_chats">Chats</string>
+    <string name="nav_contacts">Contacts</string>
+    <string name="nav_communities">Communities</string>
+    <string name="nav_calls">Calls</string>
+    <string name="nav_profile">Profile</string>
+    <string name="search_hint">Search people, chats, channels…</string>
+    <string name="empty_chats_title">Your inbox is clear</string>
+    <string name="empty_chats_body">Start a private conversation, create a group, or discover a public channel.</string>
+    <string name="empty_contacts_title">No saved contacts yet</string>
+    <string name="empty_contacts_body">Search people by username or name to start messaging right away.</string>
+    <string name="empty_communities_title">Build or join a space</string>
+    <string name="empty_communities_body">Launch a group, broadcast channel, or community hub synced in real time.</string>
+    <string name="empty_calls_title">No calls yet</string>
+    <string name="empty_calls_body">Place an audio or video call from any chat. Signaling runs live via Firestore.</string>
+    <string name="rtc_notice_banner">Signaling is live via Firestore. Configure your LiveKit server &amp; token endpoint in Secrets to stream remote audio/video.</string>
+</resources>

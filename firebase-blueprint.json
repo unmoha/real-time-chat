@@ -1,0 +1,229 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public discoverable Connectly user profile card without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "username": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "onlineState": { "type": "string", "enum": ["ONLINE", "AWAY", "OFFLINE"] },
+        "showLastSeen": { "type": "boolean" },
+        "discoverable": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["uid", "displayName", "username", "onlineState", "showLastSeen", "discoverable", "createdAt", "updatedAt"]
+    },
+    "PrivateUser": {
+      "title": "PrivateUser",
+      "description": "Owner-only user account document containing PII and privacy controls.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "displayName": { "type": "string" },
+        "username": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "showLastSeen": { "type": "boolean" },
+        "showPhone": { "type": "boolean" },
+        "showReadReceipts": { "type": "boolean" },
+        "discoverable": { "type": "boolean" },
+        "blockedUids": { "type": "array" },
+        "twoStepHint": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["uid", "displayName", "username", "showLastSeen", "showPhone", "showReadReceipts", "discoverable", "blockedUids", "createdAt", "updatedAt"]
+    },
+    "ContactEntry": {
+      "title": "ContactEntry",
+      "description": "Saved contact belonging to a user.",
+      "type": "object",
+      "properties": {
+        "contactUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "username": { "type": "string" },
+        "nickname": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contactUid", "displayName", "username", "createdAt", "updatedAt"]
+    },
+    "ChatDraft": {
+      "title": "ChatDraft",
+      "description": "Per-conversation draft message.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "text": { "type": "string" },
+        "replyToId": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "text", "updatedAt"]
+    },
+    "ChatPreference": {
+      "title": "ChatPreference",
+      "description": "Per-user mute, archive, pin, and folder state for a conversation.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "muted": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "folder": { "type": "string", "enum": ["ALL", "PERSONAL", "GROUPS", "CHANNELS", "WORK", "ARCHIVE"] },
+        "wallpaperKey": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "muted", "archived", "pinned", "folder", "updatedAt"]
+    },
+    "SavedMessage": {
+      "title": "SavedMessage",
+      "description": "Bookmarked message stored in the user's private collection.",
+      "type": "object",
+      "properties": {
+        "sourceConversationId": { "type": "string" },
+        "sourceMessageId": { "type": "string" },
+        "text": { "type": "string" },
+        "senderName": { "type": "string" },
+        "messageType": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourceConversationId", "sourceMessageId", "text", "senderName", "messageType", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Direct chat, group, channel, community, or saved notes conversation.",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["DIRECT", "GROUP", "CHANNEL", "COMMUNITY", "SAVED"] },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "adminUids": { "type": "array" },
+        "publicChannel": { "type": "boolean" },
+        "inviteCode": { "type": "string" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageSenderUid": { "type": "string" },
+        "lastMessageSenderName": { "type": "string" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "pinnedMessageId": { "type": "string" },
+        "pinnedMessageText": { "type": "string" },
+        "slowModeSeconds": { "type": "integer" },
+        "subscriberCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "title", "ownerUid", "memberUids", "adminUids", "publicChannel", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Real-time conversation message supporting text, voice metadata, attachments, location, replies, reactions, and read receipts.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "messageType": { "type": "string", "enum": ["TEXT", "VOICE", "IMAGE", "VIDEO", "DOCUMENT", "LOCATION", "SYSTEM"] },
+        "replyToId": { "type": "string" },
+        "replyPreviewText": { "type": "string" },
+        "replySenderName": { "type": "string" },
+        "forwardedFromName": { "type": "string" },
+        "edited": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "reactions": { "type": "object" },
+        "mediaLocalUri": { "type": "string" },
+        "mediaName": { "type": "string" },
+        "mediaMimeType": { "type": "string" },
+        "mediaSizeBytes": { "type": "integer" },
+        "voiceDurationMs": { "type": "integer" },
+        "voiceWaveform": { "type": "array" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "locationLabel": { "type": "string" },
+        "readByUids": { "type": "array" },
+        "memberUids": { "type": "array" },
+        "publicChannel": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "senderUid", "senderName", "text", "messageType", "edited", "deleted", "pinned", "readByUids", "memberUids", "publicChannel", "createdAt", "updatedAt"]
+    },
+    "TypingStatus": {
+      "title": "TypingStatus",
+      "description": "Ephemeral typing indicator per user in a conversation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "typing": { "type": "boolean" },
+        "memberUids": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "typing", "memberUids", "updatedAt"]
+    },
+    "CallRecord": {
+      "title": "CallRecord",
+      "description": "Call signaling document and call history metadata.",
+      "type": "object",
+      "properties": {
+        "callerUid": { "type": "string" },
+        "callerName": { "type": "string" },
+        "calleeUid": { "type": "string" },
+        "calleeName": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "callType": { "type": "string", "enum": ["AUDIO", "VIDEO", "GROUP_AUDIO", "GROUP_VIDEO"] },
+        "roomName": { "type": "string" },
+        "status": { "type": "string", "enum": ["RINGING", "ACCEPTED", "REJECTED", "ENDED", "MISSED", "FAILED"] },
+        "participantUids": { "type": "array" },
+        "durationSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callerUid", "callerName", "calleeUid", "calleeName", "callType", "roomName", "status", "participantUids", "durationSeconds", "createdAt", "updatedAt"]
+    },
+    "Story": {
+      "title": "Story",
+      "description": "24-hour status update synchronized via Firestore.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "caption": { "type": "string" },
+        "backgroundHex": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["TEXT", "PHOTO"] },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "viewerUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "authorName", "caption", "backgroundHex", "mediaType", "visibility", "viewerUids", "createdAt", "expiresAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": { "schema": "PublicProfile", "description": "Public discoverable profile cards (no PII)." },
+    "/users/{userId}": { "schema": "PrivateUser", "description": "Owner-only PII and privacy settings." },
+    "/users/{userId}/contacts/{contactUid}": { "schema": "ContactEntry", "description": "Saved contacts." },
+    "/users/{userId}/drafts/{conversationId}": { "schema": "ChatDraft", "description": "Message drafts." },
+    "/users/{userId}/chatPrefs/{conversationId}": { "schema": "ChatPreference", "description": "Mute/archive/pin/folder preferences." },
+    "/users/{userId}/savedMessages/{messageId}": { "schema": "SavedMessage", "description": "Bookmarked saved messages." },
+    "/conversations/{conversationId}": { "schema": "Conversation", "description": "Direct chats, groups, channels, communities." },
+    "/conversations/{conversationId}/messages/{messageId}": { "schema": "Message", "description": "Messages inside a conversation." },
+    "/conversations/{conversationId}/typing/{userId}": { "schema": "TypingStatus", "description": "Typing indicators." },
+    "/calls/{callId}": { "schema": "CallRecord", "description": "Call signaling and call history." },
+    "/stories/{storyId}": { "schema": "Story", "description": "Temporary 24h status updates." }
+  }
+}
