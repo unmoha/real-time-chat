@@ -1,7 +1,10 @@
 package com.example.ui.profile
 
 import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,12 +13,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Share
@@ -42,16 +49,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.BillingEntitlement
+import com.example.data.model.OnlineState
 import com.example.data.model.PrivateUser
 import com.example.data.model.SavedMessage
 import com.example.data.remote.UiState
 import com.example.ui.components.ConnectlyAvatar
 import com.example.ui.components.ConnectlyLoadingState
+import com.example.ui.theme.SignalAmber80
 import com.example.ui.theme.SignalRose
 import com.example.ui.theme.SignalTeal60
 import com.example.ui.theme.ThemeMode
@@ -60,6 +75,7 @@ import com.example.ui.theme.ThemeMode
 fun ProfileScreen(
     privateUserState: UiState<PrivateUser?>,
     savedMessagesState: UiState<List<SavedMessage>>,
+    billingEntitlement: BillingEntitlement = BillingEntitlement(),
     themeMode: ThemeMode,
     dynamicColor: Boolean,
     autoDownloadMedia: Boolean,
@@ -67,6 +83,9 @@ fun ProfileScreen(
     callNotifications: Boolean,
     onUpdateProfile: (String, String, String, String) -> Unit,
     onUpdatePrivacy: (Boolean, Boolean, Boolean, Boolean) -> Unit,
+    onSetOnlineState: (OnlineState) -> Unit = {},
+    onDeleteSavedMessage: (String) -> Unit = {},
+    onOpenPlus: () -> Unit = {},
     onThemeModeChanged: (ThemeMode) -> Unit,
     onDynamicColorChanged: (Boolean) -> Unit,
     onAutoDownloadChanged: (Boolean) -> Unit,
@@ -77,6 +96,7 @@ fun ProfileScreen(
 ) {
     val context = LocalContext.current
     var showEditDialog by remember { mutableStateOf(false) }
+    var selectedPresence by remember { mutableStateOf(OnlineState.ONLINE) }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { innerPadding ->
         when (privateUserState) {
@@ -170,6 +190,85 @@ fun ProfileScreen(
                                     ) {
                                         Icon(Icons.Rounded.Share, null, modifier = Modifier.padding(end = 6.dp))
                                         Text("Share")
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OnlineState.entries.forEach { st ->
+                                        FilterChip(
+                                            selected = selectedPresence == st,
+                                            onClick = {
+                                                selectedPresence = st
+                                                onSetOnlineState(st)
+                                            },
+                                            label = { Text(st.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                                            modifier = Modifier.testTag("presence_chip_${st.name.lowercase()}"),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Connectly Plus & Monetization Banner Card
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(
+                                    Brush.linearGradient(listOf(Color(0xFF0D7C72), Color(0xFF312E81)))
+                                )
+                                .clickable(onClick = onOpenPlus)
+                                .padding(16.dp)
+                                .testTag("open_plus_banner"),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.AutoAwesome, null, tint = SignalAmber80, modifier = Modifier.size(28.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (billingEntitlement.active) "Connectly ${billingEntitlement.planEnum.name.replace("_", " ")}" else "Connectly Plus & Teams",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        text = "Plans, creator monetization & Play Billing setup",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.85f),
+                                    )
+                                }
+                                Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
+                            }
+                        }
+                    }
+
+                    // Bookmarked Messages Preview
+                    val bookmarks = (savedMessagesState as? UiState.Success)?.data.orEmpty()
+                    if (bookmarks.isNotEmpty()) {
+                        item {
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Saved Bookmarks (${bookmarks.size})", style = MaterialTheme.typography.titleMedium, color = SignalTeal60)
+                                    bookmarks.take(4).forEach { bm ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(Icons.Rounded.Bookmark, null, tint = SignalTeal60, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(bm.text.ifBlank { bm.messageType }, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(bm.senderName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            IconButton(onClick = { onDeleteSavedMessage(bm.id) }) {
+                                                Icon(Icons.Rounded.Delete, contentDescription = "Remove bookmark", tint = SignalRose, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
                                     }
                                 }
                             }

@@ -644,4 +644,213 @@ class ChatRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun sendPoll(
+        conversation: Conversation,
+        senderName: String,
+        question: String,
+        options: List<String>,
+    ): Result<String> {
+        val cleanQuestion = question.trim().take(280)
+        val cleanOptions = options.map { it.trim().take(80) }.filter { it.isNotEmpty() }.distinct().take(6)
+        require(cleanQuestion.isNotEmpty()) { "Poll question is required" }
+        require(cleanOptions.size >= 2) { "Add at least 2 poll options" }
+        val msgId = "poll_${UUID.randomUUID().toString().replace("-", "").take(14)}"
+        val safeMembers = (conversation.memberUids + currentUserId).distinct().take(50)
+        val msgRef = db.collection("conversations").document(conversation.id).collection("messages").document(msgId)
+        return try {
+            val batch = db.batch()
+            batch.set(
+                msgRef,
+                mapOf(
+                    "conversationId" to conversation.id,
+                    "senderUid" to currentUserId,
+                    "senderName" to senderName.take(80).ifBlank { "Connectly User" },
+                    "text" to cleanQuestion,
+                    "messageType" to MessageType.POLL.name,
+                    "edited" to false,
+                    "deleted" to false,
+                    "pinned" to false,
+                    "reactions" to emptyMap<String, String>(),
+                    "pollQuestion" to cleanQuestion,
+                    "pollOptions" to cleanOptions,
+                    "pollVotes" to emptyMap<String, String>(),
+                    "viewCount" to 1L,
+                    "readByUids" to listOf(currentUserId),
+                    "memberUids" to safeMembers,
+                    "publicChannel" to conversation.publicChannel,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            batch.update(
+                db.collection("conversations").document(conversation.id),
+                mapOf(
+                    "lastMessageText" to "Poll: $cleanQuestion".take(400),
+                    "lastMessageSenderUid" to currentUserId,
+                    "lastMessageSenderName" to senderName.take(80),
+                    "lastMessageAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            batch.commit().await()
+            Result.success(msgId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, msgRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun votePoll(conversationId: String, message: ChatMessage, optionIndex: Int): Result<Unit> = try {
+        val next = message.pollVotes.toMutableMap()
+        val key = optionIndex.toString()
+        if (next[currentUserId] == key) {
+            next.remove(currentUserId)
+        } else if (next.size < 100 || next.containsKey(currentUserId)) {
+            next[currentUserId] = key
+        }
+        db.collection("conversations").document(conversationId)
+            .collection("messages").document(message.id)
+            .update(
+                mapOf(
+                    "pollVotes" to next,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "conversations/$conversationId/messages/${message.id}")
+        Result.failure(e)
+    }
+
+    suspend fun incrementMessageView(conversationId: String, message: ChatMessage): Result<Unit> = try {
+        if (message.viewCount >= 9_999_999L) return Result.success(Unit)
+        db.collection("conversations").document(conversationId)
+            .collection("messages").document(message.id)
+            .update(
+                mapOf(
+                    "viewCount" to FieldValue.increment(1L),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun joinByInviteCode(code: String): Result<String> {
+        val clean = code.trim().uppercase().removePrefix("#")
+        if (clean.length < 4) return Result.failure(IllegalArgumentException("Enter a valid invite code"))
+        return try {
+            val snap = db.collection("conversations")
+                .whereEqualTo("publicChannel", true)
+                .whereEqualTo("inviteCode", clean)
+                .limit(1)
+                .get()
+                .await()
+            val doc = snap.documents.firstOrNull()
+                ?: return Result.failure(IllegalStateException("No public channel or community matched #$clean"))
+            val conv = doc.toObject(Conversation::class.java, est)
+                ?: return Result.failure(IllegalStateException("Unable to load space"))
+            if (currentUserId !in conv.memberUids) {
+                toggleChannelMembership(conv).getOrThrow()
+            }
+            Result.success(conv.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, "conversations")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateConversationDetails(
+        conversationId: String,
+        title: String,
+        description: String,
+        slowModeSeconds: Long,
+    ): Result<Unit> = try {
+        val cleanTitle = title.trim().take(100)
+        require(cleanTitle.isNotEmpty()) { "Title cannot be empty" }
+        db.collection("conversations").document(conversationId).update(
+            mapOf(
+                "title" to cleanTitle,
+                "description" to description.trim().take(500),
+                "slowModeSeconds" to slowModeSeconds.coerceIn(0L, 3600L),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "conversations/$conversationId")
+        Result.failure(e)
+    }
+
+    suspend fun addMemberToConversation(conversation: Conversation, memberUid: String): Result<Unit> = try {
+        if (memberUid in conversation.memberUids) return Result.success(Unit)
+        val updated = (conversation.memberUids + memberUid).distinct().take(50)
+        db.collection("conversations").document(conversation.id).update(
+            mapOf(
+                "memberUids" to updated,
+                "subscriberCount" to updated.size.toLong(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "conversations/${conversation.id}")
+        Result.failure(e)
+    }
+
+    suspend fun removeMemberFromConversation(conversation: Conversation, memberUid: String): Result<Unit> = try {
+        val updatedMembers = conversation.memberUids.filterNot { it == memberUid }
+        val updatedAdmins = conversation.adminUids.filterNot { it == memberUid }
+        val payload = buildMap<String, Any> {
+            put("memberUids", updatedMembers)
+            put("updatedAt", FieldValue.serverTimestamp())
+            if (currentUserId in conversation.adminUids) {
+                put("adminUids", updatedAdmins)
+                put("subscriberCount", updatedMembers.size.toLong())
+            }
+        }
+        db.collection("conversations").document(conversation.id).update(payload).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "conversations/${conversation.id}")
+        Result.failure(e)
+    }
+
+    suspend fun deleteConversation(conversationId: String): Result<Unit> = try {
+        db.collection("conversations").document(conversationId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, "conversations/$conversationId")
+        Result.failure(e)
+    }
+
+    suspend fun deleteSavedMessage(savedId: String): Result<Unit> = try {
+        db.collection("users").document(currentUserId)
+            .collection("savedMessages").document(savedId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, "users/$currentUserId/savedMessages/$savedId")
+        Result.failure(e)
+    }
 }
+

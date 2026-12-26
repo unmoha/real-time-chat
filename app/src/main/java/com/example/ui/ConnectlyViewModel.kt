@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.PendingMessageEntity
+import com.example.data.model.BillingEntitlement
 import com.example.data.model.CallRecord
 import com.example.data.model.CallStatus
 import com.example.data.model.CallType
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -95,6 +97,29 @@ class ConnectlyViewModel(
 
     val callHistory: StateFlow<UiState<List<CallRecord>>> =
         callRepo.observeCallHistory().asUiState("calls")
+
+    val billingEntitlement: StateFlow<BillingEntitlement> =
+        userRepo.observeBillingEntitlement()
+            .catch { error ->
+                val fsErr = error.unwrapFirestoreError()
+                if (fsErr !is FirebaseFirestoreException && error is CancellationException) throw error
+                Log.w(TAG, "Billing entitlement stream error", fsErr)
+                emit(BillingEntitlement())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), BillingEntitlement())
+
+    val peerNameMap: StateFlow<Map<String, String>> =
+        combine(discoverableProfiles, contacts) { profilesState, contactsState ->
+            val map = mutableMapOf<String, String>()
+            (profilesState as? UiState.Success)?.data?.forEach { p ->
+                if (p.uid.isNotBlank() && p.displayName.isNotBlank()) map[p.uid] = p.displayName
+            }
+            (contactsState as? UiState.Success)?.data?.forEach { c ->
+                val label = c.nickname.ifBlank { c.displayName }
+                if (c.contactUid.isNotBlank() && label.isNotBlank()) map[c.contactUid] = label
+            }
+            map.toMap()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyMap())
 
     init {
         viewModelScope.launch {
@@ -322,9 +347,10 @@ class ConnectlyViewModel(
         archived: Boolean,
         pinned: Boolean,
         folder: ChatFolder,
+        wallpaperKey: String = "obsidian",
     ) {
         viewModelScope.launch {
-            chatRepo.updateChatPreference(conversationId, muted, archived, pinned, folder)
+            chatRepo.updateChatPreference(conversationId, muted, archived, pinned, folder, wallpaperKey)
                 .onFailure { emitToast("Could not save chat preference") }
         }
     }
@@ -412,6 +438,101 @@ class ConnectlyViewModel(
     fun updateCallStatus(callId: String, status: CallStatus, durationSeconds: Long = 0L) {
         viewModelScope.launch {
             callRepo.updateCallStatus(callId, status, durationSeconds)
+        }
+    }
+
+    fun sendPoll(conversation: Conversation, question: String, options: List<String>) {
+        viewModelScope.launch {
+            chatRepo.sendPoll(conversation, currentDisplayName, question, options)
+                .onSuccess { emitToast("Poll posted") }
+                .onFailure { emitToast(it.localizedMessage ?: "Could not post poll") }
+        }
+    }
+
+    fun votePoll(conversationId: String, message: ChatMessage, optionIndex: Int) {
+        viewModelScope.launch {
+            chatRepo.votePoll(conversationId, message, optionIndex)
+                .onFailure { emitToast(it.localizedMessage ?: "Vote failed") }
+        }
+    }
+
+    fun incrementMessageView(conversationId: String, message: ChatMessage) {
+        viewModelScope.launch {
+            chatRepo.incrementMessageView(conversationId, message)
+        }
+    }
+
+    fun joinByInviteCode(code: String, onJoined: (String) -> Unit) {
+        viewModelScope.launch {
+            chatRepo.joinByInviteCode(code)
+                .onSuccess { id ->
+                    emitToast("Joined space #$code")
+                    onJoined(id)
+                }
+                .onFailure { emitToast(it.localizedMessage ?: "Could not join by invite code") }
+        }
+    }
+
+    fun updateConversationDetails(
+        conversationId: String,
+        title: String,
+        description: String,
+        slowModeSeconds: Long,
+    ) {
+        viewModelScope.launch {
+            chatRepo.updateConversationDetails(conversationId, title, description, slowModeSeconds)
+                .onSuccess { emitToast("Space details updated") }
+                .onFailure { emitToast(it.localizedMessage ?: "Could not update details") }
+        }
+    }
+
+    fun addMemberToConversation(conversation: Conversation, memberUid: String) {
+        viewModelScope.launch {
+            chatRepo.addMemberToConversation(conversation, memberUid)
+                .onSuccess { emitToast("Member added") }
+                .onFailure { emitToast(it.localizedMessage ?: "Could not add member") }
+        }
+    }
+
+    fun removeMemberFromConversation(conversation: Conversation, memberUid: String, onSelfLeft: () -> Unit = {}) {
+        viewModelScope.launch {
+            chatRepo.removeMemberFromConversation(conversation, memberUid)
+                .onSuccess {
+                    if (memberUid == currentUserId) {
+                        emitToast("Left ${conversation.title}")
+                        onSelfLeft()
+                    } else {
+                        emitToast("Member removed")
+                    }
+                }
+                .onFailure { emitToast(it.localizedMessage ?: "Could not remove member") }
+        }
+    }
+
+    fun deleteConversation(conversationId: String, onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            chatRepo.deleteConversation(conversationId)
+                .onSuccess {
+                    emitToast("Space deleted")
+                    onDeleted()
+                }
+                .onFailure { emitToast(it.localizedMessage ?: "Could not delete space") }
+        }
+    }
+
+    fun deleteSavedMessage(savedId: String) {
+        viewModelScope.launch {
+            chatRepo.deleteSavedMessage(savedId)
+                .onSuccess { emitToast("Bookmark removed") }
+                .onFailure { emitToast("Could not remove bookmark") }
+        }
+    }
+
+    fun setOnlineState(state: OnlineState) {
+        viewModelScope.launch {
+            userRepo.setOnlineState(state)
+                .onSuccess { emitToast("Status set to ${state.name.lowercase().replaceFirstChar { it.uppercase() }}") }
+                .onFailure { emitToast("Could not update presence") }
         }
     }
 

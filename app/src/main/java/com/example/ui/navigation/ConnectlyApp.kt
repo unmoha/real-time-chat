@@ -70,7 +70,9 @@ import com.example.ui.communities.CommunitiesScreen
 import com.example.ui.communities.CreateSpaceDialog
 import com.example.ui.components.IncomingCallBanner
 import com.example.ui.contacts.ContactsScreen
+import com.example.ui.conversation.ConversationInfoScreen
 import com.example.ui.conversation.ConversationScreen
+import com.example.ui.monetization.ConnectlyPlusScreen
 import com.example.ui.profile.ProfileScreen
 import com.example.ui.search.GlobalSearchScreen
 import com.example.ui.theme.ConnectlyTheme
@@ -177,6 +179,8 @@ private fun AuthenticatedConnectlyShell(
     val callHistoryState by vm.callHistory.collectAsStateWithLifecycle()
     val chatPrefs by vm.chatPreferences.collectAsStateWithLifecycle()
     val selectedFolder by vm.selectedFolder.collectAsStateWithLifecycle()
+    val peerNameMap by vm.peerNameMap.collectAsStateWithLifecycle()
+    val billingEntitlement by vm.billingEntitlement.collectAsStateWithLifecycle()
 
     val autoDownload by themePrefs.autoDownloadMedia.collectAsStateWithLifecycle(initialValue = true)
     val msgNotifs by themePrefs.messageNotifications.collectAsStateWithLifecycle(initialValue = true)
@@ -261,6 +265,7 @@ private fun AuthenticatedConnectlyShell(
                                     conversationsState = conversationsState,
                                     storiesState = storiesState,
                                     preferences = chatPrefs,
+                                    peerNameMap = peerNameMap,
                                     selectedFolder = selectedFolder,
                                     currentUserId = uid,
                                     onFolderSelected = vm::setFolder,
@@ -307,6 +312,11 @@ private fun AuthenticatedConnectlyShell(
                                             navController.navigate("conversation/$id")
                                         }
                                     },
+                                    onJoinByInviteCode = { code ->
+                                        vm.joinByInviteCode(code) { id ->
+                                            navController.navigate("conversation/$id")
+                                        }
+                                    },
                                 )
 
                                 MainTab.CALLS -> CallsScreen(
@@ -330,6 +340,7 @@ private fun AuthenticatedConnectlyShell(
                                 MainTab.PROFILE -> ProfileScreen(
                                     privateUserState = privateUserState,
                                     savedMessagesState = savedMessagesState,
+                                    billingEntitlement = billingEntitlement,
                                     themeMode = themeMode,
                                     dynamicColor = dynamicColor,
                                     autoDownloadMedia = autoDownload,
@@ -337,6 +348,9 @@ private fun AuthenticatedConnectlyShell(
                                     callNotifications = callNotifs,
                                     onUpdateProfile = vm::updateProfile,
                                     onUpdatePrivacy = vm::updatePrivacy,
+                                    onSetOnlineState = vm::setOnlineState,
+                                    onDeleteSavedMessage = vm::deleteSavedMessage,
+                                    onOpenPlus = { navController.navigate("plus") },
                                     onThemeModeChanged = { m -> scope.launch { themePrefs.setThemeMode(m) } },
                                     onDynamicColorChanged = { e -> scope.launch { themePrefs.setDynamicColor(e) } },
                                     onAutoDownloadChanged = { e -> scope.launch { themePrefs.setAutoDownloadMedia(e) } },
@@ -362,6 +376,8 @@ private fun AuthenticatedConnectlyShell(
                 conversations = (conversationsState as? UiState.Success)?.data.orEmpty(),
                 publicChannels = (publicChannelsState as? UiState.Success)?.data.orEmpty(),
                 profiles = (profilesState as? UiState.Success)?.data.orEmpty(),
+                currentUserId = uid,
+                peerNameMap = peerNameMap,
                 onBack = { navController.popBackStack() },
                 onOpenConversation = { id ->
                     navController.popBackStack()
@@ -386,6 +402,30 @@ private fun AuthenticatedConnectlyShell(
                 viewModel = vm,
                 onBack = { navController.popBackStack() },
                 onStartCall = { callId -> navController.navigate("call/$callId") },
+                onOpenInfo = { id -> navController.navigate("conversationInfo/$id") },
+            )
+        }
+
+        composable(
+            route = "conversationInfo/{conversationId}",
+            arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
+        ) { entry ->
+            val convId = entry.arguments?.getString("conversationId").orEmpty()
+            ConversationInfoScreen(
+                conversationId = convId,
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onSpaceRemoved = {
+                    navController.popBackStack("main", inclusive = false)
+                },
+            )
+        }
+
+        composable("plus") {
+            ConnectlyPlusScreen(
+                entitlement = billingEntitlement,
+                onBack = { navController.popBackStack() },
+                onNotify = vm::emitToast,
             )
         }
 

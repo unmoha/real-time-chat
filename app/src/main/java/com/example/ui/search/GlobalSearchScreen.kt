@@ -39,6 +39,7 @@ import com.example.data.model.Conversation
 import com.example.data.model.PublicProfile
 import com.example.ui.components.ConnectlyAvatar
 import com.example.ui.components.ConnectlyEmptyState
+import com.example.ui.conversation.resolveConversationTitle
 import com.example.ui.theme.SignalTeal60
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -47,6 +48,8 @@ fun GlobalSearchScreen(
     conversations: List<Conversation>,
     publicChannels: List<Conversation>,
     profiles: List<PublicProfile>,
+    currentUserId: String = "",
+    peerNameMap: Map<String, String> = emptyMap(),
     onBack: () -> Unit,
     onOpenConversation: (String) -> Unit,
     onOpenProfile: (PublicProfile) -> Unit,
@@ -54,12 +57,15 @@ fun GlobalSearchScreen(
     BackHandler { onBack() }
     var query by remember { mutableStateOf("") }
 
-    val matchingChats = remember(conversations, publicChannels, query) {
+    val matchingChats = remember(conversations, publicChannels, query, currentUserId, peerNameMap) {
         val pool = (conversations + publicChannels).distinctBy { it.id }
         if (query.isBlank()) pool.take(10)
         else pool.filter {
-            it.title.contains(query, true) ||
+            val resolved = resolveConversationTitle(it, currentUserId, peerNameMap)
+            resolved.contains(query, true) ||
+                it.title.contains(query, true) ||
                 it.description.contains(query, true) ||
+                it.inviteCode.contains(query, true) ||
                 it.lastMessageText.contains(query, true)
         }
     }
@@ -122,6 +128,7 @@ fun GlobalSearchScreen(
                         )
                     }
                     items(matchingChats, key = { "c_${it.id}" }) { conv ->
+                        val displayTitle = resolveConversationTitle(conv, currentUserId, peerNameMap)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -129,10 +136,10 @@ fun GlobalSearchScreen(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ConnectlyAvatar(name = conv.title, size = 44.dp)
+                            ConnectlyAvatar(name = displayTitle, size = 44.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(conv.title, style = MaterialTheme.typography.titleMedium)
+                                Text(displayTitle, style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     text = conv.lastMessageText.ifBlank { conv.description },
                                     style = MaterialTheme.typography.bodySmall,

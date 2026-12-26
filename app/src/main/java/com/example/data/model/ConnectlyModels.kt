@@ -7,14 +7,28 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
 enum class ConversationKind { DIRECT, GROUP, CHANNEL, COMMUNITY, SAVED }
-enum class MessageType { TEXT, VOICE, IMAGE, VIDEO, DOCUMENT, LOCATION, SYSTEM }
+enum class MessageType { TEXT, VOICE, IMAGE, VIDEO, DOCUMENT, LOCATION, POLL, SYSTEM }
 enum class ChatFolder { ALL, PERSONAL, GROUPS, CHANNELS, WORK, ARCHIVE }
 enum class CallType { AUDIO, VIDEO, GROUP_AUDIO, GROUP_VIDEO }
 enum class CallStatus { RINGING, ACCEPTED, REJECTED, ENDED, MISSED, FAILED }
 enum class OnlineState { ONLINE, AWAY, OFFLINE }
+enum class SubscriptionPlan { FREE, PLUS, PRO_TEAM }
 
 inline fun <reified T : Enum<T>> safeEnum(raw: String?, fallback: T): T =
     enumValues<T>().firstOrNull { it.name == raw } ?: fallback
+
+@Keep
+@IgnoreExtraProperties
+data class BillingEntitlement(
+    @DocumentId val id: String = "",
+    val plan: String = SubscriptionPlan.FREE.name,
+    val active: Boolean = false,
+    val source: String = "PLAY_BILLING_NOT_CONFIGURED",
+    val expiresAtMs: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    val planEnum: SubscriptionPlan get() = safeEnum(plan, SubscriptionPlan.FREE)
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -146,6 +160,10 @@ data class ChatMessage(
     val deleted: Boolean = false,
     val pinned: Boolean = false,
     val reactions: Map<String, String> = emptyMap(),
+    val pollQuestion: String = "",
+    val pollOptions: List<String> = emptyList(),
+    val pollVotes: Map<String, String> = emptyMap(),
+    val viewCount: Long = 0L,
     val mediaLocalUri: String = "",
     val mediaName: String = "",
     val mediaMimeType: String = "",

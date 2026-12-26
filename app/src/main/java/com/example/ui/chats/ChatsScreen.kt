@@ -47,6 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +74,7 @@ import com.example.ui.components.ConnectlyAvatar
 import com.example.ui.components.ConnectlyEmptyState
 import com.example.ui.components.ConnectlyErrorState
 import com.example.ui.components.ConnectlyLoadingState
+import com.example.ui.conversation.resolveConversationTitle
 import com.example.ui.theme.SignalAmber80
 import com.example.ui.theme.SignalIndigo60
 import com.example.ui.theme.SignalTeal60
@@ -83,6 +85,7 @@ fun ChatsScreen(
     conversationsState: UiState<List<Conversation>>,
     storiesState: UiState<List<StoryItem>>,
     preferences: Map<String, ChatPreference>,
+    peerNameMap: Map<String, String> = emptyMap(),
     selectedFolder: ChatFolder,
     currentUserId: String,
     onFolderSelected: (ChatFolder) -> Unit,
@@ -95,6 +98,7 @@ fun ChatsScreen(
 ) {
     var showStoryComposer by remember { mutableStateOf(false) }
     var viewingStory by remember { mutableStateOf<StoryItem?>(null) }
+    var mutedOnly by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -174,8 +178,11 @@ fun ChatsScreen(
                 ChatFolder.entries.forEach { folder ->
                     val label = folder.name.lowercase().replaceFirstChar { it.uppercase() }
                     FilterChip(
-                        selected = selectedFolder == folder,
-                        onClick = { onFolderSelected(folder) },
+                        selected = selectedFolder == folder && !mutedOnly,
+                        onClick = {
+                            mutedOnly = false
+                            onFolderSelected(folder)
+                        },
                         label = { Text(label) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -184,24 +191,35 @@ fun ChatsScreen(
                         modifier = Modifier.testTag("folder_chip_${folder.name.lowercase()}"),
                     )
                 }
+                FilterChip(
+                    selected = mutedOnly,
+                    onClick = { mutedOnly = !mutedOnly },
+                    label = { Text("Muted") },
+                    leadingIcon = { Icon(Icons.Rounded.NotificationsOff, null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("folder_chip_muted"),
+                )
             }
 
             when (conversationsState) {
                 UiState.Loading -> ConnectlyLoadingState()
                 is UiState.Error -> ConnectlyErrorState(conversationsState.message)
                 is UiState.Success -> {
-                    val filtered = remember(conversationsState.data, preferences, selectedFolder) {
+                    val filtered = remember(conversationsState.data, preferences, selectedFolder, mutedOnly) {
                         conversationsState.data
                             .filter { conv ->
                                 val pref = preferences[conv.id]
                                 val isArchived = pref?.archived == true
-                                when (selectedFolder) {
-                                    ChatFolder.ALL -> !isArchived
-                                    ChatFolder.ARCHIVE -> isArchived
-                                    ChatFolder.PERSONAL -> !isArchived && (conv.kindEnum == ConversationKind.DIRECT || conv.kindEnum == ConversationKind.SAVED)
-                                    ChatFolder.GROUPS -> !isArchived && (conv.kindEnum == ConversationKind.GROUP || conv.kindEnum == ConversationKind.COMMUNITY)
-                                    ChatFolder.CHANNELS -> !isArchived && conv.kindEnum == ConversationKind.CHANNEL
-                                    ChatFolder.WORK -> !isArchived && pref?.folder == ChatFolder.WORK.name
+                                if (mutedOnly) {
+                                    pref?.muted == true
+                                } else {
+                                    when (selectedFolder) {
+                                        ChatFolder.ALL -> !isArchived
+                                        ChatFolder.ARCHIVE -> isArchived
+                                        ChatFolder.PERSONAL -> !isArchived && (conv.kindEnum == ConversationKind.DIRECT || conv.kindEnum == ConversationKind.SAVED)
+                                        ChatFolder.GROUPS -> !isArchived && (conv.kindEnum == ConversationKind.GROUP || conv.kindEnum == ConversationKind.COMMUNITY)
+                                        ChatFolder.CHANNELS -> !isArchived && conv.kindEnum == ConversationKind.CHANNEL
+                                        ChatFolder.WORK -> !isArchived && pref?.folder == ChatFolder.WORK.name
+                                    }
                                 }
                             }
                             .sortedByDescending { if (preferences[it.id]?.pinned == true) 1 else 0 }
@@ -210,18 +228,20 @@ fun ChatsScreen(
                     if (filtered.isEmpty()) {
                         ConnectlyEmptyState(
                             icon = Icons.Rounded.Forum,
-                            title = stringResource(R.string.empty_chats_title),
-                            body = stringResource(R.string.empty_chats_body),
-                            actionLabel = "New Chat / Space",
-                            onAction = onOpenNewSpaceDialog,
+                            title = if (mutedOnly) "No muted chats" else stringResource(R.string.empty_chats_title),
+                            body = if (mutedOnly) "Chats you mute appear here." else stringResource(R.string.empty_chats_body),
+                            actionLabel = if (mutedOnly) "Show All" else "New Chat / Space",
+                            onAction = if (mutedOnly) ({ mutedOnly = false }) else onOpenNewSpaceDialog,
                         )
                     } else {
                         LazyColumn(
                             contentPadding = PaddingValues(bottom = 96.dp),
                         ) {
                             items(filtered, key = { it.id }) { conv ->
+                                val resolvedTitle = resolveConversationTitle(conv, currentUserId, peerNameMap)
                                 ConversationRow(
                                     conversation = conv,
+                                    displayTitle = resolvedTitle,
                                     pref = preferences[conv.id],
                                     onClick = { onOpenConversation(conv.id) },
                                 )
@@ -368,6 +388,7 @@ private fun StoriesStrip(
 @Composable
 private fun ConversationRow(
     conversation: Conversation,
+    displayTitle: String,
     pref: ChatPreference?,
     onClick: () -> Unit,
 ) {
@@ -388,7 +409,7 @@ private fun ConversationRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ConnectlyAvatar(
-            name = conversation.title,
+            name = displayTitle,
             avatarUrl = conversation.avatarUrl,
             size = 54.dp,
             accentIcon = icon,
@@ -397,7 +418,7 @@ private fun ConversationRow(
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = conversation.title,
+                    text = displayTitle,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
@@ -496,6 +517,7 @@ private fun PublishStoryDialog(
                         val c = Color(android.graphics.Color.parseColor(hex))
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .background(c)

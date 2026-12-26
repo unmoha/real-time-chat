@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -65,8 +66,10 @@ fun CommunitiesScreen(
     onOpenConversation: (String) -> Unit,
     onToggleSubscribe: (Conversation) -> Unit,
     onCreateSpace: (ConversationKind, String, String, Boolean) -> Unit,
+    onJoinByInviteCode: (String) -> Unit = {},
 ) {
     var showCreate by remember { mutableStateOf(false) }
+    var showJoinByCode by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -86,11 +89,26 @@ fun CommunitiesScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            Text(
-                text = "Communities & Channels",
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Communities",
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                OutlinedButton(
+                    onClick = { showJoinByCode = true },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("join_invite_code_button"),
+                ) {
+                    Icon(Icons.Rounded.Tag, null, modifier = Modifier.padding(end = 4.dp))
+                    Text("Join Code")
+                }
+            }
 
             val mySpaces = (conversationsState as? UiState.Success)?.data
                 ?.filter { it.kindEnum == ConversationKind.GROUP || it.kindEnum == ConversationKind.CHANNEL || it.kindEnum == ConversationKind.COMMUNITY }
@@ -166,6 +184,36 @@ fun CommunitiesScreen(
             onCreate = { kind, title, desc, isPublic ->
                 onCreateSpace(kind, title, desc, isPublic)
                 showCreate = false
+            },
+        )
+    }
+
+    if (showJoinByCode) {
+        var code by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showJoinByCode = false },
+            title = { Text("Join by Invite Code") },
+            text = {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.take(20) },
+                    label = { Text("Enter #CODE") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("invite_code_input"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onJoinByInviteCode(code)
+                        showJoinByCode = false
+                    },
+                    enabled = code.trim().length >= 4,
+                    modifier = Modifier.testTag("invite_code_confirm"),
+                ) { Text("Join") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJoinByCode = false }) { Text("Cancel") }
             },
         )
     }

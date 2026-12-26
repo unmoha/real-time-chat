@@ -13,10 +13,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,14 +62,19 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TextFormat
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -82,16 +91,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -137,6 +150,7 @@ fun ConversationScreen(
     viewModel: ConnectlyViewModel,
     onBack: () -> Unit,
     onStartCall: (String) -> Unit,
+    onOpenInfo: (String) -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -153,6 +167,7 @@ fun ConversationScreen(
         .collectAsStateWithLifecycle(initialValue = null)
     val prefsMap by viewModel.chatPreferences.collectAsStateWithLifecycle()
     val pref = prefsMap[conversationId]
+    val peerNameMap by viewModel.peerNameMap.collectAsStateWithLifecycle()
     val draft by viewModel.observeDraft(conversationId).collectAsStateWithLifecycle(initialValue = null)
     val pending by viewModel.observePending(conversationId).collectAsStateWithLifecycle(initialValue = emptyList())
     val typingUsers by viewModel.observeTyping(conversationId).collectAsStateWithLifecycle(initialValue = emptyList())
@@ -169,12 +184,29 @@ fun ConversationScreen(
     var showAttachments by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
+    var showFormatBar by remember { mutableStateOf(false) }
     var inChatQuery by remember { mutableStateOf("") }
     var showForwardDialog by remember { mutableStateOf<ChatMessage?>(null) }
     var showLocationDialog by remember { mutableStateOf(false) }
+    var showPollDialog by remember { mutableStateOf(false) }
+    val countedViewIds = remember(conversationId) { mutableSetOf<String>() }
 
     val allConversations = (viewModel.conversations.collectAsStateWithLifecycle().value as? UiState.Success)?.data.orEmpty()
     val listState = rememberLazyListState()
+
+    val resolvedTitle = conversation?.let {
+        resolveConversationTitle(it, viewModel.currentUserId, peerNameMap)
+    } ?: "Loading…"
+
+    // Ensure typing indicator clears when leaving conversation
+    DisposableEffect(conversation?.id) {
+        val activeConv = conversation
+        onDispose {
+            if (activeConv != null) {
+                viewModel.setTyping(activeConv, false)
+            }
+        }
+    }
 
     // Restore persisted draft once
     LaunchedEffect(draft) {
@@ -245,9 +277,14 @@ fun ConversationScreen(
     }
 
     val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+    val chatBgColor = ChatWallpapers.colorFor(pref?.wallpaperKey, isDark)
+    val currentWallpaperKey = pref?.wallpaperKey ?: "obsidian"
+    val isChannelReadOnly = conversation?.let {
+        it.kindEnum == ConversationKind.CHANNEL && it.publicChannel && viewModel.currentUserId !in it.adminUids
+    } ?: false
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = chatBgColor,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -259,16 +296,23 @@ fun ConversationScreen(
                     }
                 },
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenInfo(conversationId) }
+                            .padding(vertical = 4.dp, horizontal = 2.dp)
+                            .testTag("conv_title_info_button"),
+                    ) {
                         ConnectlyAvatar(
-                            name = conversation?.title ?: "Chat",
+                            name = resolvedTitle,
                             avatarUrl = conversation?.avatarUrl.orEmpty(),
                             size = 38.dp,
                         )
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = conversation?.title ?: "Loading…",
+                                text = resolvedTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -331,6 +375,14 @@ fun ConversationScreen(
                         }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(
+                                text = { Text("Info & analytics") },
+                                leadingIcon = { Icon(Icons.Rounded.Poll, null) },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenInfo(conversationId)
+                                },
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Search in chat") },
                                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
                                 onClick = {
@@ -349,6 +401,7 @@ fun ConversationScreen(
                                         archived = pref?.archived ?: false,
                                         pinned = pref?.pinned ?: false,
                                         folder = ChatFolder.entries.firstOrNull { it.name == pref?.folder } ?: ChatFolder.ALL,
+                                        wallpaperKey = currentWallpaperKey,
                                     )
                                 },
                             )
@@ -363,6 +416,7 @@ fun ConversationScreen(
                                         archived = pref?.archived ?: false,
                                         pinned = !(pref?.pinned ?: false),
                                         folder = ChatFolder.entries.firstOrNull { it.name == pref?.folder } ?: ChatFolder.ALL,
+                                        wallpaperKey = currentWallpaperKey,
                                     )
                                 },
                             )
@@ -377,6 +431,7 @@ fun ConversationScreen(
                                         archived = !(pref?.archived ?: false),
                                         pinned = pref?.pinned ?: false,
                                         folder = ChatFolder.entries.firstOrNull { it.name == pref?.folder } ?: ChatFolder.ALL,
+                                        wallpaperKey = currentWallpaperKey,
                                     )
                                 },
                             )
@@ -446,12 +501,19 @@ fun ConversationScreen(
                             else state.data.filter { it.text.contains(inChatQuery, ignoreCase = true) }
                         }
 
-                        LaunchedEffect(messages.size) {
+                        LaunchedEffect(messages.size, conversation?.id) {
                             if (messages.isNotEmpty()) {
                                 listState.animateScrollToItem(messages.lastIndex)
                                 val last = messages.last()
                                 if (last.senderUid != viewModel.currentUserId) {
                                     viewModel.markMessageRead(conversationId, last)
+                                }
+                                if (conversation?.kindEnum == ConversationKind.CHANNEL) {
+                                    messages.takeLast(8).forEach { m ->
+                                        if (m.senderUid != viewModel.currentUserId && countedViewIds.add(m.id)) {
+                                            viewModel.incrementMessageView(conversationId, m)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -500,8 +562,10 @@ fun ConversationScreen(
                                         MessageBubble(
                                             message = msg,
                                             isMine = msg.senderUid == viewModel.currentUserId,
+                                            currentUserId = viewModel.currentUserId,
                                             isDark = isDark,
-                                            showSender = conversation?.kindEnum == ConversationKind.GROUP || conversation?.kindEnum == ConversationKind.CHANNEL,
+                                            showSender = conversation?.kindEnum == ConversationKind.GROUP || conversation?.kindEnum == ConversationKind.CHANNEL || conversation?.kindEnum == ConversationKind.COMMUNITY,
+                                            showViews = conversation?.kindEnum == ConversationKind.CHANNEL,
                                             playbackId = playbackState.playingId,
                                             isPlaying = playbackState.playing,
                                             playbackProgress = (playbackState.positionMs.toFloat() / playbackState.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f),
@@ -515,6 +579,9 @@ fun ConversationScreen(
                                                 }
                                             },
                                             onCycleSpeed = { voiceManager.cycleSpeed() },
+                                            onVotePoll = { optionIdx ->
+                                                viewModel.votePoll(conversationId, msg, optionIdx)
+                                            },
                                         )
                                     }
                                 }
@@ -591,13 +658,80 @@ fun ConversationScreen(
                 }
             }
 
-            // Composer OR active Voice Recorder Bar
+            // Collapsible Rich Formatting Toolbar
+            AnimatedVisibility(visible = showFormatBar && !isChannelReadOnly && !recorderState.recording) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val tokens = listOf(
+                            "B" to "**bold**",
+                            "I" to "*italic*",
+                            "U" to "__underline__",
+                            "S" to "~~strike~~",
+                            "<>" to "`code`",
+                            "@" to "@",
+                            "#" to "#",
+                        )
+                        tokens.forEach { (label, snippet) ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        draftText = if (draftText.isEmpty() || draftText.endsWith(" ")) {
+                                            "$draftText$snippet"
+                                        } else {
+                                            "$draftText $snippet"
+                                        }.take(4000)
+                                    },
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (label == "B") FontWeight.Bold else FontWeight.Medium,
+                                    color = SignalTeal60,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Composer OR active Voice Recorder Bar OR Channel Read-Only Notice
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 4.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                if (recorderState.recording) {
+                if (isChannelReadOnly) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Only channel admins can post. Tap messages to react or vote.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else if (recorderState.recording) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -670,6 +804,16 @@ fun ConversationScreen(
                         ) {
                             Icon(Icons.Rounded.AttachFile, contentDescription = "Attach file")
                         }
+                        IconButton(
+                            onClick = { showFormatBar = !showFormatBar },
+                            modifier = Modifier.testTag("format_toggle_button"),
+                        ) {
+                            Icon(
+                                Icons.Rounded.TextFormat,
+                                contentDescription = "Formatting tools",
+                                tint = if (showFormatBar) SignalTeal60 else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         OutlinedTextField(
                             value = draftText,
                             onValueChange = { draftText = it.take(4000) },
@@ -741,17 +885,22 @@ fun ConversationScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     listOf("👍", "❤️", "😂", "🔥", "🎉", "🙏").forEach { emoji ->
-                        Text(
-                            text = emoji,
-                            style = MaterialTheme.typography.headlineSmall,
+                        Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
                                 .clickable {
                                     viewModel.toggleReaction(conversationId, msg, emoji)
                                     selectedMessage = null
                                 }
                                 .padding(10.dp),
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = emoji,
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -808,6 +957,10 @@ fun ConversationScreen(
                 SheetActionRow(Icons.Rounded.Description, "Document or PDF") {
                     showAttachments = false
                     docPickerLauncher.launch(arrayOf("*/*"))
+                }
+                SheetActionRow(Icons.Rounded.Poll, "Create live poll") {
+                    showAttachments = false
+                    showPollDialog = true
                 }
                 SheetActionRow(Icons.Rounded.LocationOn, "Share location pin") {
                     showAttachments = false
@@ -891,6 +1044,68 @@ fun ConversationScreen(
             },
         )
     }
+
+    if (showPollDialog) {
+        CreatePollDialog(
+            onDismiss = { showPollDialog = false },
+            onCreate = { question, options ->
+                conversation?.let { viewModel.sendPoll(it, question, options) }
+                showPollDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun CreatePollDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String, List<String>) -> Unit,
+) {
+    var question by remember { mutableStateOf("") }
+    val options = remember { mutableStateListOf("", "") }
+    val validOptions = options.map { it.trim() }.filter { it.isNotEmpty() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Create Live Poll") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = question,
+                    onValueChange = { question = it.take(280) },
+                    label = { Text("Question") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("poll_question_input"),
+                )
+                options.forEachIndexed { idx, value ->
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { options[idx] = it.take(80) },
+                        label = { Text("Option ${idx + 1}") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("poll_option_$idx"),
+                    )
+                }
+                if (options.size < 6) {
+                    TextButton(onClick = { options.add("") }) {
+                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add option")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onCreate(question, validOptions) },
+                enabled = question.isNotBlank() && validOptions.size >= 2,
+                modifier = Modifier.testTag("poll_create_confirm"),
+            ) { Text("Post Poll") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -898,8 +1113,10 @@ fun ConversationScreen(
 private fun MessageBubble(
     message: ChatMessage,
     isMine: Boolean,
+    currentUserId: String,
     isDark: Boolean,
     showSender: Boolean,
+    showViews: Boolean,
     playbackId: String?,
     isPlaying: Boolean,
     playbackProgress: Float,
@@ -907,6 +1124,7 @@ private fun MessageBubble(
     onLongClick: () -> Unit,
     onToggleVoice: () -> Unit,
     onCycleSpeed: () -> Unit,
+    onVotePoll: (Int) -> Unit,
 ) {
     val bg = when {
         isMine && isDark -> OutgoingBubbleDark
@@ -1026,7 +1244,11 @@ private fun MessageBubble(
                                         text = "${playbackSpeed}x",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = SignalTeal60,
-                                        modifier = Modifier.clickable(onClick = onCycleSpeed),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable(onClick = onCycleSpeed)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
                                     )
                                 }
                             }
@@ -1068,8 +1290,85 @@ private fun MessageBubble(
                             )
                         }
                     }
+                    message.typeEnum == MessageType.POLL -> {
+                        val totalVotes = message.pollVotes.size
+                        val myVote = message.pollVotes[currentUserId]
+                        Column(
+                            modifier = Modifier.widthIn(min = 220.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Poll, null, tint = SignalTeal60, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Live Poll",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SignalTeal60,
+                                )
+                            }
+                            Text(
+                                text = message.pollQuestion.ifBlank { message.text },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textColor,
+                            )
+                            message.pollOptions.forEachIndexed { idx, optLabel ->
+                                val voteCount = message.pollVotes.values.count { it == idx.toString() }
+                                val targetFraction = if (totalVotes > 0) voteCount.toFloat() / totalVotes else 0f
+                                val animatedFraction by animateFloatAsState(targetValue = targetFraction, label = "poll_$idx")
+                                val selected = myVote == idx.toString()
+                                val fillTint = SignalTeal60.copy(alpha = if (selected) 0.28f else 0.14f)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) SignalTeal60 else textColor.copy(alpha = 0.2f),
+                                            shape = RoundedCornerShape(10.dp),
+                                        )
+                                        .drawBehind {
+                                            val w = size.width * animatedFraction.coerceIn(0f, 1f)
+                                            if (w > 0f) {
+                                                drawRect(color = fillTint, size = Size(w, size.height))
+                                            }
+                                        }
+                                        .clickable { onVotePoll(idx) },
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                            if (selected) {
+                                                Icon(Icons.Rounded.CheckCircle, null, tint = SignalTeal60, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                            }
+                                            Text(optLabel, style = MaterialTheme.typography.bodyMedium, color = textColor)
+                                        }
+                                        if (totalVotes > 0) {
+                                            Text(
+                                                text = "${(targetFraction * 100).toInt()}%",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (selected) SignalTeal60 else textColor.copy(alpha = 0.75f),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "$totalVotes vote${if (totalVotes == 1) "" else "s"} · Tap an option to vote",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = textColor.copy(alpha = 0.65f),
+                            )
+                        }
+                    }
                     else -> {
-                        val formatted = remember(message.text) {
+                        val formatted = remember(message.text, isDark, textColor) {
                             formatMessageRichText(
                                 raw = message.text,
                                 accentColor = SignalTeal60,
@@ -1109,6 +1408,14 @@ private fun MessageBubble(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    if (showViews && message.viewCount > 0L) {
+                        Icon(Icons.Rounded.Visibility, null, tint = textColor.copy(alpha = 0.6f), modifier = Modifier.size(12.dp))
+                        Text(
+                            text = message.viewCount.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = textColor.copy(alpha = 0.6f),
+                        )
+                    }
                     if (message.pinned) {
                         Icon(Icons.Rounded.PushPin, null, tint = textColor.copy(alpha = 0.6f), modifier = Modifier.size(11.dp))
                     }

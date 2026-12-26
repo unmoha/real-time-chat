@@ -324,4 +324,92 @@ test("Public channel discovery & subscription works cleanly", async () => {
       updatedAt: pastTs(1000),
     })
   );
+
+  // Invite code discovery works for public channels
+  const inviteSnap = await assertSucceeds(
+    bobDb.collection("conversations")
+      .where("publicChannel", "==", true)
+      .where("inviteCode", "==", "REL2026")
+      .limit(1)
+      .get()
+  );
+  if (inviteSnap.empty) throw new Error("Expected public channel lookup by inviteCode to return result");
+
+  // Create a POLL inside the channel, vote, and increment viewCount
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc("chan_news").collection("messages").doc("poll_1").set({
+      conversationId: "chan_news",
+      senderUid: ALICE,
+      senderName: "Alice",
+      text: "Next feature priority?",
+      messageType: "POLL",
+      edited: false,
+      deleted: false,
+      pinned: false,
+      reactions: {},
+      pollQuestion: "Next feature priority?",
+      pollOptions: ["Live Polls", "Chat Wallpapers", "Creator Monetization"],
+      pollVotes: {},
+      viewCount: 1,
+      readByUids: [ALICE],
+      memberUids: [ALICE, BOB],
+      publicChannel: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("conversations").doc("chan_news").collection("messages").doc("poll_1").update({
+      pollVotes: { [BOB]: "0" },
+      updatedAt: pastTs(500),
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("conversations").doc("chan_news").collection("messages").doc("poll_1").update({
+      viewCount: 2,
+      updatedAt: pastTs(400),
+    })
+  );
 });
+
+test("Billing entitlements: owner read allowed, cross-user denied, client self-grant denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB).firestore();
+
+  // Seed entitlement via admin context bypassing rules
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(ALICE).collection("billing").doc("entitlement").set({
+      plan: "PLUS",
+      active: true,
+      source: "PLAY_BILLING_VERIFIED",
+      expiresAtMs: Date.now() + 86400000,
+      updatedAt: pastTs(),
+    });
+  });
+
+  // Owner read succeeds; Bob denied
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE).collection("billing").doc("entitlement").get());
+  await assertFails(bobDb.collection("users").doc(ALICE).collection("billing").doc("entitlement").get());
+
+  // Client cannot self-grant or tamper with billing entitlement
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE).collection("billing").doc("entitlement").set({
+      plan: "PRO_TEAM",
+      active: true,
+      source: "FAKE",
+      expiresAtMs: Date.now() + 999999999,
+      updatedAt: pastTs(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE).collection("billing").doc("entitlement").update({
+      plan: "PRO_TEAM",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE).collection("billing").doc("entitlement").delete()
+  );
+});
+

@@ -122,6 +122,7 @@ service cloud.firestore {
              isBoundedStringList(data.memberUids, 50) &&
              isBoundedStringList(data.adminUids, 20) &&
              data.publicChannel is bool &&
+             (!data.publicChannel || data.kind in ['CHANNEL', 'COMMUNITY']) &&
              isOptionalString(data, 'description', 500) &&
              isOptionalString(data, 'avatarUrl', 500) &&
              isOptionalString(data, 'inviteCode', 40) &&
@@ -140,7 +141,7 @@ service cloud.firestore {
              data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
              data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
              data.text is string && data.text.size() <= 4000 &&
-             data.messageType in ['TEXT', 'VOICE', 'IMAGE', 'VIDEO', 'DOCUMENT', 'LOCATION', 'SYSTEM'] &&
+             data.messageType in ['TEXT', 'VOICE', 'IMAGE', 'VIDEO', 'DOCUMENT', 'LOCATION', 'POLL', 'SYSTEM'] &&
              data.edited is bool &&
              data.deleted is bool &&
              data.pinned is bool &&
@@ -148,6 +149,10 @@ service cloud.firestore {
              isBoundedStringList(data.memberUids, 50) &&
              data.publicChannel is bool &&
              (!( 'reactions' in data ) || (data.reactions is map && data.reactions.size() <= 50)) &&
+             isOptionalString(data, 'pollQuestion', 280) &&
+             (!( 'pollOptions' in data ) || isBoundedStringList(data.pollOptions, 6)) &&
+             (!( 'pollVotes' in data ) || (data.pollVotes is map && data.pollVotes.size() <= 100)) &&
+             isOptionalInt(data, 'viewCount', 0, 10000000) &&
              isOptionalString(data, 'replyToId', 128) &&
              isOptionalString(data, 'replyPreviewText', 240) &&
              isOptionalString(data, 'replySenderName', 80) &&
@@ -300,18 +305,23 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(messageId);
       }
+
+      // Subscription Entitlements (STRICTLY server-written; clients read-only to prevent self-granting paid plans)
+      match /billing/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+        allow create, update, delete: if false;
+      }
     }
 
     // --- 3. Conversations (Direct, Group, Channel, Community, Saved) ---
     match /conversations/{conversationId} {
       allow get: if isSignedIn() && isValidId(conversationId) &&
-                    (request.auth.uid in existing().memberUids ||
-                     (existing().kind == 'CHANNEL' && existing().publicChannel == true) ||
-                     (existing().kind == 'COMMUNITY' && existing().publicChannel == true));
+                    (existing().publicChannel == true ||
+                     request.auth.uid in existing().memberUids);
       allow list: if isSignedIn() &&
-                     (request.auth.uid in resource.data.memberUids ||
-                      (resource.data.kind == 'CHANNEL' && resource.data.publicChannel == true) ||
-                      (resource.data.kind == 'COMMUNITY' && resource.data.publicChannel == true));
+                     (resource.data.publicChannel == true ||
+                      request.auth.uid in resource.data.memberUids);
       allow create: if isSignedIn() &&
                        isValidId(conversationId) &&
                        incoming().ownerUid == request.auth.uid &&
@@ -359,7 +369,7 @@ service cloud.firestore {
                          incoming().senderUid == request.auth.uid &&
                          request.auth.uid in incoming().memberUids &&
                          incoming().keys().hasAll(['conversationId', 'senderUid', 'senderName', 'text', 'messageType', 'edited', 'deleted', 'pinned', 'readByUids', 'memberUids', 'publicChannel', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['conversationId', 'senderUid', 'senderName', 'text', 'messageType', 'replyToId', 'replyPreviewText', 'replySenderName', 'forwardedFromName', 'edited', 'deleted', 'pinned', 'reactions', 'mediaLocalUri', 'mediaName', 'mediaMimeType', 'mediaSizeBytes', 'voiceDurationMs', 'voiceWaveform', 'latitude', 'longitude', 'locationLabel', 'readByUids', 'memberUids', 'publicChannel', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['conversationId', 'senderUid', 'senderName', 'text', 'messageType', 'replyToId', 'replyPreviewText', 'replySenderName', 'forwardedFromName', 'edited', 'deleted', 'pinned', 'reactions', 'pollQuestion', 'pollOptions', 'pollVotes', 'viewCount', 'mediaLocalUri', 'mediaName', 'mediaMimeType', 'mediaSizeBytes', 'voiceDurationMs', 'voiceWaveform', 'latitude', 'longitude', 'locationLabel', 'readByUids', 'memberUids', 'publicChannel', 'createdAt', 'updatedAt']) &&
                          isValidPastOrNow(incoming().createdAt) &&
                          isValidPastOrNow(incoming().updatedAt) &&
                          isValidMessage(incoming());
@@ -374,9 +384,9 @@ service cloud.firestore {
                            // Action: Sender edits or deletes for everyone
                            (request.auth.uid == existing().senderUid &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['text', 'edited', 'deleted', 'updatedAt'])) ||
-                           // Action: Member reacts, marks read, or pins message
+                           // Action: Member reacts, votes in poll, views channel post, marks read, or pins message
                            ((request.auth.uid in existing().memberUids || existing().publicChannel == true) &&
-                            incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'readByUids', 'pinned', 'updatedAt']))
+                            incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'pollVotes', 'viewCount', 'readByUids', 'pinned', 'updatedAt']))
                          );
         allow delete: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
                          request.auth.uid == existing().senderUid;

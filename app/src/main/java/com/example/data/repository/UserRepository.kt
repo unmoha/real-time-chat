@@ -114,6 +114,19 @@ class UserRepository(
             .snapshots()
             .map { snap -> snap.toObjects(ContactEntry::class.java, est) }
 
+    fun observeBillingEntitlement(): Flow<com.example.data.model.BillingEntitlement> =
+        db.collection("users").document(currentUserId)
+            .collection("billing").document("entitlement")
+            .snapshots()
+            .map { snap ->
+                if (snap.exists()) {
+                    snap.toObject(com.example.data.model.BillingEntitlement::class.java, est)
+                        ?: com.example.data.model.BillingEntitlement()
+                } else {
+                    com.example.data.model.BillingEntitlement()
+                }
+            }
+
     suspend fun updateProfile(
         displayName: String,
         username: String,

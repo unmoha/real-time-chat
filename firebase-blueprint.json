@@ -98,6 +98,19 @@
       },
       "required": ["sourceConversationId", "sourceMessageId", "text", "senderName", "messageType", "createdAt"]
     },
+    "BillingEntitlement": {
+      "title": "BillingEntitlement",
+      "description": "Server-verified subscription entitlement stored read-only per user.",
+      "type": "object",
+      "properties": {
+        "plan": { "type": "string", "enum": ["FREE", "PLUS", "PRO_TEAM"] },
+        "active": { "type": "boolean" },
+        "source": { "type": "string" },
+        "expiresAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["plan", "active", "source", "expiresAtMs", "updatedAt"]
+    },
     "Conversation": {
       "title": "Conversation",
       "description": "Direct chat, group, channel, community, or saved notes conversation.",
@@ -134,7 +147,7 @@
         "senderUid": { "type": "string" },
         "senderName": { "type": "string" },
         "text": { "type": "string" },
-        "messageType": { "type": "string", "enum": ["TEXT", "VOICE", "IMAGE", "VIDEO", "DOCUMENT", "LOCATION", "SYSTEM"] },
+        "messageType": { "type": "string", "enum": ["TEXT", "VOICE", "IMAGE", "VIDEO", "DOCUMENT", "LOCATION", "POLL", "SYSTEM"] },
         "replyToId": { "type": "string" },
         "replyPreviewText": { "type": "string" },
         "replySenderName": { "type": "string" },
@@ -143,6 +156,10 @@
         "deleted": { "type": "boolean" },
         "pinned": { "type": "boolean" },
         "reactions": { "type": "object" },
+        "pollQuestion": { "type": "string" },
+        "pollOptions": { "type": "array" },
+        "pollVotes": { "type": "object" },
+        "viewCount": { "type": "integer" },
         "mediaLocalUri": { "type": "string" },
         "mediaName": { "type": "string" },
         "mediaMimeType": { "type": "string" },
@@ -220,6 +237,7 @@
     "/users/{userId}/drafts/{conversationId}": { "schema": "ChatDraft", "description": "Message drafts." },
     "/users/{userId}/chatPrefs/{conversationId}": { "schema": "ChatPreference", "description": "Mute/archive/pin/folder preferences." },
     "/users/{userId}/savedMessages/{messageId}": { "schema": "SavedMessage", "description": "Bookmarked saved messages." },
+    "/users/{userId}/billing/{docId}": { "schema": "BillingEntitlement", "description": "Server-only subscription entitlement (read-only by owner)." },
     "/conversations/{conversationId}": { "schema": "Conversation", "description": "Direct chats, groups, channels, communities." },
     "/conversations/{conversationId}/messages/{messageId}": { "schema": "Message", "description": "Messages inside a conversation." },
     "/conversations/{conversationId}/typing/{userId}": { "schema": "TypingStatus", "description": "Typing indicators." },
